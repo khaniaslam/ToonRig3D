@@ -19,8 +19,7 @@ jobs:
         run: |
           rm -rf /tmp/unz && mkdir /tmp/unz
           unzip -q ToonRig3D_project.zip -d /tmp/unz
-          cp -r /tmp/unz/ToonRig3D/app ./
-          cp /tmp/unz/ToonRig3D/*.kts /tmp/unz/ToonRig3D/gradle.properties /tmp/unz/ToonRig3D/.gitignore ./
+          cp -r /tmp/unz/ToonRig3D/* ./
           git rm -q ToonRig3D_project.zip
 
       - name: Commit
