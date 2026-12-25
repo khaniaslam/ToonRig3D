@@ -12,8 +12,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -22,7 +24,10 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun ScenesPanel(
     shots: List<Shot>,
+    cast: List<CastMember>,
     selectedId: Int?,
+    selectedCharId: Int?,
+    onSelectChar: (Int) -> Unit,
     playingIndex: Int,
     sequencePlaying: Boolean,
     onAdd: () -> Unit,
@@ -34,7 +39,9 @@ fun ScenesPanel(
     onPlayAll: () -> Unit,
     onPlayShot: (Int) -> Unit,
     onRecordAll: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    hasPhoto: Boolean,
+    onPickPhoto: () -> Unit
 ) {
     val total = shots.sumOf { it.durationSec.toDouble() }.toFloat()
     SectionTitle("Shots (" + "%.1f".format(total) + " s total)")
@@ -57,7 +64,7 @@ fun ScenesPanel(
     if (shots.isEmpty()) {
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "No shots yet. Add a shot, then set its place, action, speed and camera move.",
+            text = "No shots yet. Add a shot, then set its place, what each character does, speed and camera move.",
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             fontSize = 14.sp
         )
@@ -66,6 +73,8 @@ fun ScenesPanel(
 
     val shot = shots.firstOrNull { it.id == selectedId } ?: shots.first()
     val position = shots.indexOfFirst { it.id == shot.id }
+    val member = cast.firstOrNull { it.id == selectedCharId } ?: cast.first()
+    val actor = shot.actor(member.id)
 
     Spacer(Modifier.height(12.dp))
     Row(
@@ -129,6 +138,35 @@ fun ScenesPanel(
         }
     }
 
+    if (shot.env == EnvType.PHOTO) {
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onPickPhoto,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (hasPhoto) "Change photo from gallery" else "Choose photo from gallery") }
+        if (!hasPhoto) {
+            Text(
+                text = "Pick any picture from your gallery. It becomes the background of this shot.",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+
+    // ---- what each character does in this shot
+    Spacer(Modifier.height(8.dp))
+    CastBar(
+        cast = cast,
+        selectedId = member.id,
+        onSelect = onSelectChar,
+        title = "Character in this shot"
+    )
+
+    fun setActor(updated: ActorState) {
+        onUpdate(shot.copy(actors = shot.actors + (member.id to updated)))
+    }
+
     Spacer(Modifier.height(8.dp))
     SectionTitle("Action")
     Row(
@@ -138,7 +176,7 @@ fun ScenesPanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AnimType.values().forEach { type ->
-            Pill(text = type.label, selected = shot.anim == type) { onUpdate(shot.copy(anim = type)) }
+            Pill(text = type.label, selected = actor.anim == type) { setActor(actor.copy(anim = type)) }
         }
     }
 
@@ -151,8 +189,8 @@ fun ScenesPanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Emotion.values().forEach { emotion ->
-            Pill(text = emotion.label, selected = shot.emotion == emotion) {
-                onUpdate(shot.copy(emotion = emotion))
+            Pill(text = emotion.label, selected = actor.emotion == emotion) {
+                setActor(actor.copy(emotion = emotion))
             }
         }
     }
@@ -165,11 +203,41 @@ fun ScenesPanel(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        LookTarget.values().forEach { target ->
-            Pill(text = target.label, selected = shot.look == target) {
-                onUpdate(shot.copy(look = target))
+        lookOptions(cast, member.id).forEach { option ->
+            Pill(text = option.second, selected = actor.look == option.first) {
+                setActor(actor.copy(look = option.first))
             }
         }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = member.name + " walks to a spot",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp
+        )
+        Switch(
+            checked = actor.move,
+            onCheckedChange = { setActor(actor.copy(move = it, moveX = member.x, moveZ = member.z)) }
+        )
+    }
+    if (actor.move) {
+        ValueSlider("Go to: left / right", actor.moveX, -3f..3f, { "%.2f".format(it) }) {
+            setActor(actor.copy(moveX = it))
+        }
+        ValueSlider("Go to: closer / farther", actor.moveZ, -3f..3f, { "%.2f".format(it) }) {
+            setActor(actor.copy(moveZ = it))
+        }
+        Text(
+            text = "Choose the Walk action so the feet move while travelling.",
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            fontSize = 12.sp
+        )
     }
 
     Spacer(Modifier.height(8.dp))

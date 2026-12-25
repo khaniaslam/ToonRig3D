@@ -25,12 +25,27 @@ fun AnimatePanel(
     anim: AnimConfig,
     onAnim: (AnimConfig) -> Unit,
     onReset: () -> Unit,
+    cast: List<CastMember>,
+    selectedCharId: Int?,
+    onSelectChar: (Int) -> Unit,
+    onActor: (ActorState) -> Unit,
     props: List<PropConfig>,
     selectedId: Int?,
     onSelect: (Int) -> Unit,
     onUpdate: (PropConfig) -> Unit
 ) {
-    SectionTitle("Animation")
+    val member = cast.firstOrNull { it.id == selectedCharId } ?: cast.first()
+    val actor = member.actor
+
+    CastBar(
+        cast = cast,
+        selectedId = member.id,
+        onSelect = onSelectChar,
+        title = "Character"
+    )
+
+    Spacer(Modifier.height(12.dp))
+    SectionTitle("Action")
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -38,8 +53,8 @@ fun AnimatePanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AnimType.values().forEach { type ->
-            Pill(text = type.label, selected = anim.type == type) {
-                onAnim(anim.copy(type = type))
+            Pill(text = type.label, selected = actor.anim == type) {
+                onActor(actor.copy(anim = type))
             }
         }
     }
@@ -53,8 +68,8 @@ fun AnimatePanel(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Emotion.values().forEach { emotion ->
-            Pill(text = emotion.label, selected = anim.emotion == emotion) {
-                onAnim(anim.copy(emotion = emotion))
+            Pill(text = emotion.label, selected = actor.emotion == emotion) {
+                onActor(actor.copy(emotion = emotion))
             }
         }
     }
@@ -67,21 +82,21 @@ fun AnimatePanel(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        LookTarget.values().forEach { target ->
-            Pill(text = target.label, selected = anim.look == target) {
-                onAnim(anim.copy(look = target))
+        lookOptions(cast, member.id).forEach { option ->
+            Pill(text = option.second, selected = actor.look == option.first) {
+                onActor(actor.copy(look = option.first))
             }
         }
     }
     Text(
-        text = "\"At camera\" makes the character keep eye contact with the viewer.",
+        text = "\"At camera\" keeps eye contact with the viewer. \"At <name>\" looks at that character.",
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 4.dp)
     )
 
     Spacer(Modifier.height(12.dp))
-    SectionTitle("Playback")
+    SectionTitle("Playback (all characters)")
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)

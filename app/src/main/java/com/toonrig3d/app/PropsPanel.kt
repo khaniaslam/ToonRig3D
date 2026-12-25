@@ -47,6 +47,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun PropsPanel(
     props: List<PropConfig>,
+    cast: List<CastMember>,
     selectedId: Int?,
     onSpawn: (PropType) -> Unit,
     onSelect: (Int) -> Unit,
@@ -109,8 +110,24 @@ fun PropsPanel(
                                 )
                             )
                         } else {
-                            onUpdate(p.copy(attach = point, x = 0f, y = 0f, z = 0f))
+                            val owner = cast.firstOrNull { it.id == p.attachChar } ?: cast.first()
+                            onUpdate(p.copy(attach = point, attachChar = owner.id, x = 0f, y = 0f, z = 0f))
                         }
+                    }
+                }
+            }
+        }
+        if (p.attach != AttachPoint.WORLD && cast.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                cast.forEach { member ->
+                    Pill(text = "On " + member.name, selected = p.attachChar == member.id) {
+                        onUpdate(p.copy(attachChar = member.id))
                     }
                 }
             }

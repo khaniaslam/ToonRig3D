@@ -26,6 +26,7 @@ fun RecordPanel(
     recState: String,
     elapsedSeconds: Int,
     message: String,
+    error: String,
     selectedPreset: CameraPreset?,
     glide: Boolean,
     onRecordClick: () -> Unit,
@@ -65,6 +66,16 @@ fun RecordPanel(
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
                 maxLines = 5
+            )
+        }
+
+        if (error.isNotEmpty()) {
+            Text(
+                text = error,
+                color = Color(0xFFFF8A8A),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 8
             )
         }
 

@@ -27,6 +27,7 @@ data class PropConfig(
     val id: Int,
     val type: PropType,
     val attach: AttachPoint = AttachPoint.WORLD,
+    val attachChar: Int = 1,
     val x: Float = 0.9f,
     val y: Float = 0f,
     val z: Float = 0f,
@@ -47,6 +48,7 @@ data class PropConfig(
         .put("id", id)
         .put("type", type.js)
         .put("attach", attach.js)
+        .put("attachChar", attachChar)
         .put("x", x.toDouble())
         .put("y", y.toDouble())
         .put("z", z.toDouble())

@@ -4,10 +4,15 @@ import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,7 +74,7 @@ class ToonBridge(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ThreeWebView(
-    config: CharacterConfig,
+    cast: List<CastMember>,
     props: List<PropConfig>,
     selectedPropId: Int?,
     anim: AnimConfig,
@@ -81,19 +86,22 @@ fun ThreeWebView(
     environmentName: String,
     sequenceCommand: SequenceCommand?,
     onSeqState: (String, Int) -> Unit,
+    export: ExportConfig,
+    backdropData: String?,
+    onWebError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val readyState = remember { mutableStateOf(false) }
     val latestRecState = rememberUpdatedState(onRecState)
     val latestSeqState = rememberUpdatedState(onSeqState)
+    val latestWebError = rememberUpdatedState(onWebError)
     val saver = remember { VideoSaver(context.applicationContext) }
 
     val webView = remember {
         WebView(context).apply {
             setBackgroundColor(0xFF12151C.toInt())
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            overScrollMode = View.OVER_SCROLL_NEVER
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
 
@@ -104,7 +112,34 @@ fun ThreeWebView(
             settings.builtInZoomControls = false
             settings.setSupportZoom(false)
 
-            webChromeClient = WebChromeClient()
+            // Lets you inspect the 3D view from a computer with chrome://inspect.
+            WebView.setWebContentsDebuggingEnabled(true)
+
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request != null && request.isForMainFrame) {
+                        latestWebError.value("Could not load the 3D view: " + error?.description)
+                    }
+                }
+            }
+
+            // Shows JavaScript errors on screen so a blank view can be diagnosed.
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+                    if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        latestWebError.value(
+                            "3D view error: " + message.message() +
+                                " (line " + message.lineNumber().toString() + ")"
+                        )
+                    }
+                    return true
+                }
+            }
+
             addJavascriptInterface(
                 ToonBridge(
                     saver = saver,
@@ -130,14 +165,18 @@ fun ThreeWebView(
         }
     }
 
-    // Push the character config whenever it changes (and once the page is ready).
-    LaunchedEffect(readyState.value, config) {
+    // Characters: looks, place, action, emotion and who they look at.
+    LaunchedEffect(readyState.value, cast) {
         if (readyState.value) {
-            webView.evaluateJavascript("ToonRig.setConfig(" + config.toJson() + ");", null)
+            webView.evaluateJavascript(
+                "ToonRig.setCast(" + cast.toCastJson() + "); " +
+                    "ToonRig.setActors(" + cast.toActorsJson() + ");",
+                null
+            )
         }
     }
 
-    // Sync props (and the highlighted one) with the scene.
+    // Props (and the highlighted one).
     LaunchedEffect(readyState.value, props, selectedPropId) {
         if (readyState.value) {
             val selected = selectedPropId ?: -1
@@ -148,28 +187,25 @@ fun ThreeWebView(
         }
     }
 
-    // Push animation settings (type, speed, play/pause).
+    // Playback speed and play / pause.
     LaunchedEffect(readyState.value, anim) {
         if (readyState.value) {
             webView.evaluateJavascript("ToonRig.setAnimation(" + anim.toJson() + ");", null)
         }
     }
 
-    // Rewind the animation (and spin angles) to the start.
     LaunchedEffect(readyState.value, animResetTick) {
         if (readyState.value && animResetTick > 0) {
             webView.evaluateJavascript("ToonRig.resetAnimation();", null)
         }
     }
 
-    // Reset the orbit camera on request.
     LaunchedEffect(readyState.value, cameraResetTick) {
         if (readyState.value && cameraResetTick > 0) {
             webView.evaluateJavascript("ToonRig.resetCamera();", null)
         }
     }
 
-    // Jump (or glide) to a preset camera angle.
     LaunchedEffect(readyState.value, cameraCommand) {
         val command = cameraCommand
         if (readyState.value && command != null) {
@@ -180,7 +216,6 @@ fun ThreeWebView(
         }
     }
 
-    // Start or stop recording the 3D view.
     LaunchedEffect(readyState.value, recordRequested) {
         if (readyState.value) {
             val call = if (recordRequested) "ToonRig.startRecording();" else "ToonRig.stopRecording();"
@@ -188,14 +223,12 @@ fun ThreeWebView(
         }
     }
 
-    // Environment shown in the preview when no sequence is playing.
     LaunchedEffect(readyState.value, environmentName) {
         if (readyState.value) {
             webView.evaluateJavascript("ToonRig.setEnvironment('" + environmentName + "');", null)
         }
     }
 
-    // Play (and optionally record) a sequence of shots, or stop it.
     LaunchedEffect(readyState.value, sequenceCommand) {
         val command = sequenceCommand
         if (readyState.value && command != null) {
@@ -208,8 +241,34 @@ fun ThreeWebView(
         }
     }
 
+    // Video size, frame rate and bitrate used when recording.
+    LaunchedEffect(readyState.value, export) {
+        if (readyState.value) {
+            webView.evaluateJavascript("ToonRig.setExport(" + export.toJson() + ");", null)
+        }
+    }
+
+    // Background photo picked from the gallery.
+    LaunchedEffect(readyState.value, backdropData) {
+        val data = backdropData
+        if (readyState.value && data != null) {
+            webView.evaluateJavascript("ToonRig.setBackdrop('" + data + "');", null)
+        }
+    }
+
     AndroidView(
         modifier = modifier,
-        factory = { webView }
+        factory = { ctx ->
+            FrameLayout(ctx).apply {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                addView(
+                    webView,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
     )
 }

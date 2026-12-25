@@ -4,7 +4,8 @@ enum class CameraPreset(val js: String, val label: String) {
     FRONT("front", "Front"),
     SIDE("side", "Side"),
     ISO("iso", "3/4"),
-    CLOSE("close", "Close-up")
+    CLOSE("close", "Close-up"),
+    WIDE("wide", "Wide")
 }
 
 /**

@@ -21,10 +21,21 @@
     touch-action: none;
     outline: none;
   }
+  #status {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 45%;
+    text-align: center;
+    color: #8a93a6;
+    font: 14px sans-serif;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="status">Loading 3D view...</div>
 <script src="three.min.js"></script>
 <script src="app.js"></script>
 </body>

@@ -8,13 +8,18 @@
 
     <application
         android:allowBackup="true"
+        android:hardwareAccelerated="true"
         android:label="ToonRig3D"
         android:supportsRtl="true"
         android:theme="@style/Theme.ToonRig3D">
 
+        <!-- Rotates freely between portrait and landscape without restarting the app. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="true"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="fullUser"
             android:theme="@style/Theme.ToonRig3D">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

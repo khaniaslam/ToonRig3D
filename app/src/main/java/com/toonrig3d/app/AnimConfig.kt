@@ -44,18 +44,13 @@ enum class LookTarget(val js: String, val label: String) {
     DOWN("down", "Down")
 }
 
+/** Playback settings shared by every character. */
 data class AnimConfig(
-    val type: AnimType = AnimType.IDLE,
     val speed: Float = 1.0f,
-    val playing: Boolean = true,
-    val emotion: Emotion = Emotion.NEUTRAL,
-    val look: LookTarget = LookTarget.FRONT
+    val playing: Boolean = true
 ) {
     fun toJson(): String = JSONObject()
-        .put("type", type.js)
         .put("speed", speed.toDouble())
         .put("playing", playing)
-        .put("emotion", emotion.js)
-        .put("look", look.js)
         .toString()
 }

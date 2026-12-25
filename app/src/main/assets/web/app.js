@@ -12,6 +12,11 @@
     document.body.appendChild(d);
   }
 
+  window.onerror = function (msg, src, line) {
+    fail('JS error: ' + msg + ' (line ' + line + ')');
+    return false;
+  };
+
   if (typeof THREE === 'undefined') {
     fail('three.min.js was not found in assets/web/');
     return;
@@ -36,7 +41,8 @@
   // ---------------------------------------------------------------- scene
   var BG = 0x12151c;
   var scene = new THREE.Scene();
-  scene.background = new THREE.Color(BG);
+  var bgColor = new THREE.Color(BG);
+  scene.background = bgColor;
   scene.fog = new THREE.Fog(BG, 9, 20);
 
   var camera = new THREE.PerspectiveCamera(40, 9 / 16, 0.1, 100);
@@ -60,20 +66,6 @@
   var grid = new THREE.GridHelper(12, 24, 0x2c3347, 0x232939);
   grid.position.y = 0.002;
   scene.add(grid);
-
-  var blob = new THREE.Mesh(
-    new THREE.CircleGeometry(0.55, 28),
-    new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false
-    })
-  );
-  blob.rotation.x = -Math.PI / 2;
-  blob.position.y = 0.004;
-  blob.renderOrder = 1;
-  scene.add(blob);
 
   // Star field, only visible in the "space" environment.
   var starPositions = new Float32Array(600 * 3);
@@ -121,224 +113,494 @@
     });
   }
 
-  var mats = {
-    skin: mat(0xf1c27d),
-    shirt: mat(0x4f7cff),
-    pants: mat(0x2b2f4a),
-    shoe: mat(0x20222b),
-    hair: mat(0x3b2a20),
-    eye: mat(0x111111)
-  };
-
-  // ------------------------------------------------------------ character
-  var widthMeshes = [];
-
-  function mesh(geo, material) {
-    return new THREE.Mesh(geo, material);
-  }
-
-  function wide(m) {
-    widthMeshes.push(m);
-    return m;
-  }
-
-  function limbGeo(len, rTop, rBottom) {
-    var g = new THREE.CylinderGeometry(rTop, rBottom, len, 8, 1);
-    g.translate(0, -len / 2, 0);
-    return g;
-  }
-
-  var root = new THREE.Group();
-  scene.add(root);
-
-  var hips = new THREE.Group();
-  hips.position.y = 0.9;
-  root.add(hips);
-
-  var pelvis = wide(mesh(new THREE.BoxGeometry(0.46, 0.2, 0.26), mats.pants));
-  hips.add(pelvis);
-
-  var torso = new THREE.Group();
-  torso.position.y = 0.08;
-  hips.add(torso);
-
-  var chest = wide(mesh(new THREE.BoxGeometry(0.5, 0.55, 0.28), mats.shirt));
-  chest.position.y = 0.275;
-  torso.add(chest);
-
-  var chestAnchor = new THREE.Group();
-  chestAnchor.position.y = 0.275;
-  torso.add(chestAnchor);
-
-  var neck = new THREE.Group();
-  neck.position.y = 0.55;
-  torso.add(neck);
-
-  var neckMesh = mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 8, 1), mats.skin);
-  neckMesh.position.y = 0.03;
-  neck.add(neckMesh);
-
-  var head = new THREE.Group();
-  neck.add(head);
-
-  var skull = mesh(new THREE.SphereGeometry(0.2, 12, 9), mats.skin);
-  skull.position.y = 0.2;
-  head.add(skull);
-
-  var hair = mesh(
-    new THREE.SphereGeometry(0.208, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
-    mats.hair
-  );
-  hair.position.y = 0.205;
-  hair.rotation.x = -0.55;
-  head.add(hair);
-
-  // Face parts (eyes, lids, brows, mouth, tears). Positions are set every frame
-  // by stepFace() so they follow the curved skull surface.
-  var faceParts = { eyes: [], brows: [], mouthLine: null, mouthOpen: null, tears: [], sweat: null };
-
   // Depth (z) of the skull surface at a given x/y on the face.
   function sz(x, y) {
     var dy = y - 0.2;
     return Math.sqrt(Math.max(0.0004, 0.04 - x * x - dy * dy));
   }
 
-  (function buildFace() {
-    var white = mat(0xffffff);
-    var lipMat = mat(0x3a1418);
-    var inside = mat(0x5a1020);
-    var dropMat = new THREE.MeshStandardMaterial({
-      color: 0x7fd0ff,
-      roughness: 0.2,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.9
-    });
-
-    [1, -1].forEach(function (side) {
-      var w = mesh(new THREE.SphereGeometry(0.04, 10, 8), white);
-      w.scale.z = 0.5;
-      head.add(w);
-
-      var pupil = mesh(new THREE.SphereGeometry(0.022, 8, 6), mats.eye);
-      head.add(pupil);
-
-      var upper = mesh(new THREE.SphereGeometry(0.047, 10, 8), mats.skin);
-      upper.scale.set(1, 1, 0.4);
-      head.add(upper);
-
-      var lower = mesh(new THREE.SphereGeometry(0.047, 10, 8), mats.skin);
-      lower.scale.set(1, 1, 0.4);
-      head.add(lower);
-
-      var brow = mesh(new THREE.BoxGeometry(0.075, 0.011, 0.011), mats.hair);
-      head.add(brow);
-
-      faceParts.eyes.push({ side: side, white: w, pupil: pupil, upper: upper, lower: lower });
-      faceParts.brows.push(brow);
-
-      for (var k = 0; k < 2; k++) {
-        var tear = mesh(new THREE.SphereGeometry(0.013, 6, 5), dropMat);
-        tear.visible = false;
-        head.add(tear);
-        faceParts.tears.push({ mesh: tear, side: side, k: k });
-      }
-    });
-
-    var line = mesh(new THREE.TorusGeometry(0.035, 0.006, 6, 14, Math.PI), lipMat);
-    head.add(line);
-    faceParts.mouthLine = line;
-
-    var open = mesh(new THREE.SphereGeometry(0.03, 10, 8), inside);
-    open.visible = false;
-    head.add(open);
-    faceParts.mouthOpen = open;
-
-    var sweat = mesh(new THREE.SphereGeometry(0.016, 6, 5), dropMat);
-    sweat.visible = false;
-    head.add(sweat);
-    faceParts.sweat = sweat;
-  })();
-
   var SHOULDER_X = 0.33;
   var HIP_X = 0.13;
 
-  function makeArm(side) {
-    var shoulder = new THREE.Group();
-    shoulder.position.set(SHOULDER_X * side, 0.5, 0);
-    torso.add(shoulder);
+  // ------------------------------------------------------------ characters
+  // Every character has its own rig, materials and face. The "current
+  // character" variables below are re-pointed with useChar() so the pose,
+  // face and look code can work on one character at a time.
+  var characters = [];
+  var cur = null;
+  var mats, widthMeshes, root, hips, torso, neck, head, rig, faceParts, stool, blob;
+  var legs, face, emoState, lookState;
+  var animTime = 0;
 
-    shoulder.add(wide(mesh(new THREE.SphereGeometry(0.085, 8, 6), mats.shirt)));
-    shoulder.add(wide(mesh(limbGeo(0.32, 0.07, 0.06), mats.shirt)));
-
-    var elbow = new THREE.Group();
-    elbow.position.y = -0.32;
-    shoulder.add(elbow);
-
-    elbow.add(wide(mesh(limbGeo(0.3, 0.055, 0.045), mats.skin)));
-
-    var handAnchor = new THREE.Group();
-    handAnchor.position.y = -0.33;
-    elbow.add(handAnchor);
-    handAnchor.add(wide(mesh(new THREE.SphereGeometry(0.06, 8, 6), mats.skin)));
-
-    return { side: side, shoulder: shoulder, elbow: elbow, hand: handAnchor };
+  function useChar(ch) {
+    cur = ch;
+    mats = ch.mats;
+    widthMeshes = ch.widthMeshes;
+    root = ch.root;
+    hips = ch.hips;
+    torso = ch.torso;
+    neck = ch.neck;
+    head = ch.head;
+    rig = ch.rig;
+    faceParts = ch.faceParts;
+    stool = ch.stool;
+    blob = ch.blob;
+    legs = ch.legs;
+    face = ch.face;
+    emoState = ch.emoState;
+    lookState = ch.lookState;
+    animTime = ch.animTime;
   }
 
-  function makeLeg(side) {
-    var hip = new THREE.Group();
-    hip.position.set(HIP_X * side, -0.05, 0);
-    hips.add(hip);
-
-    hip.add(wide(mesh(limbGeo(0.45, 0.09, 0.07), mats.pants)));
-
-    var knee = new THREE.Group();
-    knee.position.y = -0.45;
-    hip.add(knee);
-
-    knee.add(wide(mesh(limbGeo(0.4, 0.07, 0.06), mats.pants)));
-
-    var foot = wide(mesh(new THREE.BoxGeometry(0.14, 0.08, 0.26), mats.shoe));
-    foot.position.set(0, -0.36, 0.05);
-    knee.add(foot);
-
-    return { side: side, hip: hip, knee: knee };
+  function findChar(id) {
+    for (var k = 0; k < characters.length; k++) {
+      if (characters[k].id === id) return characters[k];
+    }
+    return null;
   }
 
-  var rig = {
-    root: root,
-    hips: hips,
-    torso: torso,
-    neck: neck,
-    head: head,
-    chest: chestAnchor,
-    armL: makeArm(1),
-    armR: makeArm(-1),
-    legL: makeLeg(1),
-    legR: makeLeg(-1)
-  };
+  function buildCharacter(id) {
+    var mats = {
+      skin: mat(0xf1c27d),
+      shirt: mat(0x4f7cff),
+      pants: mat(0x2b2f4a),
+      shoe: mat(0x20222b),
+      hair: mat(0x3b2a20),
+      hat: mat(0xe8453c),
+      dark: mat(0x111111),
+      snout: mat(0xf4e3c1),
+      pink: mat(0xe88aa0),
+      white: mat(0xffffff),
+      eye: mat(0x111111)
+    };
 
-  // A simple stool that only shows while the character is sitting.
-  var stool = new THREE.Group();
-  stool.visible = false;
-  (function buildStool() {
-    var wood = mat(0x8b5a2b);
-    var seat = mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 16), wood);
-    seat.position.set(0, 0.295, 0.1);
-    stool.add(seat);
-    [[0.17, 0.17], [-0.17, 0.17], [0.17, -0.17], [-0.17, -0.17]].forEach(function (p) {
-      var leg = mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.27, 6), wood);
-      leg.position.set(p[0], 0.135, 0.1 + p[1]);
-      stool.add(leg);
+    var widthMeshes = [];
+
+    function mesh(geo, material) {
+      return new THREE.Mesh(geo, material);
+    }
+
+    function wide(m) {
+      widthMeshes.push(m);
+      return m;
+    }
+
+    function limbGeo(len, rTop, rBottom) {
+      var g = new THREE.CylinderGeometry(rTop, rBottom, len, 8, 1);
+      g.translate(0, -len / 2, 0);
+      return g;
+    }
+
+    var base = new THREE.Group();
+    scene.add(base);
+
+    var root = new THREE.Group();
+    base.add(root);
+
+    var hips = new THREE.Group();
+    hips.position.y = 0.9;
+    root.add(hips);
+
+    var pelvis = wide(mesh(new THREE.BoxGeometry(0.46, 0.2, 0.26), mats.pants));
+    hips.add(pelvis);
+
+    var torso = new THREE.Group();
+    torso.position.y = 0.08;
+    hips.add(torso);
+
+    var chest = wide(mesh(new THREE.BoxGeometry(0.5, 0.55, 0.28), mats.shirt));
+    chest.position.y = 0.275;
+    torso.add(chest);
+
+    var chestAnchor = new THREE.Group();
+    chestAnchor.position.y = 0.275;
+    torso.add(chestAnchor);
+
+    var neck = new THREE.Group();
+    neck.position.y = 0.55;
+    torso.add(neck);
+
+    var neckMesh = mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 8, 1), mats.skin);
+    neckMesh.position.y = 0.03;
+    neck.add(neckMesh);
+
+    var head = new THREE.Group();
+    neck.add(head);
+
+    var skull = mesh(new THREE.SphereGeometry(0.2, 12, 9), mats.skin);
+    skull.position.y = 0.2;
+    head.add(skull);
+
+    var hair = mesh(
+      new THREE.SphereGeometry(0.208, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      mats.hair
+    );
+    hair.position.y = 0.205;
+    hair.rotation.x = -0.55;
+    head.add(hair);
+
+    // Face parts (eyes, lids, brows, mouth, tears). Positions are set every frame
+    // by stepFace() so they follow the curved skull surface.
+    var faceParts = { eyes: [], brows: [], mouthLine: null, mouthOpen: null, tears: [], sweat: null };
+
+    (function buildFace() {
+      var white = mat(0xffffff);
+      var lipMat = mat(0x3a1418);
+      var inside = mat(0x5a1020);
+      var dropMat = new THREE.MeshStandardMaterial({
+        color: 0x7fd0ff,
+        roughness: 0.2,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.9
+      });
+
+      [1, -1].forEach(function (side) {
+        var w = mesh(new THREE.SphereGeometry(0.04, 10, 8), white);
+        w.scale.z = 0.5;
+        head.add(w);
+
+        var pupil = mesh(new THREE.SphereGeometry(0.022, 8, 6), mats.eye);
+        head.add(pupil);
+
+        var upper = mesh(new THREE.SphereGeometry(0.047, 10, 8), mats.skin);
+        upper.scale.set(1, 1, 0.4);
+        head.add(upper);
+
+        var lower = mesh(new THREE.SphereGeometry(0.047, 10, 8), mats.skin);
+        lower.scale.set(1, 1, 0.4);
+        head.add(lower);
+
+        var brow = mesh(new THREE.BoxGeometry(0.075, 0.011, 0.011), mats.hair);
+        head.add(brow);
+
+        faceParts.eyes.push({ side: side, white: w, pupil: pupil, upper: upper, lower: lower });
+        faceParts.brows.push(brow);
+
+        for (var k = 0; k < 2; k++) {
+          var tear = mesh(new THREE.SphereGeometry(0.013, 6, 5), dropMat);
+          tear.visible = false;
+          head.add(tear);
+          faceParts.tears.push({ mesh: tear, side: side, k: k });
+        }
+      });
+
+      var line = mesh(new THREE.TorusGeometry(0.035, 0.006, 6, 14, Math.PI), lipMat);
+      head.add(line);
+      faceParts.mouthLine = line;
+
+      var open = mesh(new THREE.SphereGeometry(0.03, 10, 8), inside);
+      open.visible = false;
+      head.add(open);
+      faceParts.mouthOpen = open;
+
+      var sweat = mesh(new THREE.SphereGeometry(0.016, 6, 5), dropMat);
+      sweat.visible = false;
+      head.add(sweat);
+      faceParts.sweat = sweat;
+    })();
+
+    function makeArm(side) {
+      var shoulder = new THREE.Group();
+      shoulder.position.set(SHOULDER_X * side, 0.5, 0);
+      torso.add(shoulder);
+
+      shoulder.add(wide(mesh(new THREE.SphereGeometry(0.085, 8, 6), mats.shirt)));
+      var upperMesh = wide(mesh(limbGeo(0.32, 0.07, 0.06), mats.shirt));
+      shoulder.add(upperMesh);
+
+      var elbow = new THREE.Group();
+      elbow.position.y = -0.32;
+      shoulder.add(elbow);
+
+      var lowerMesh = wide(mesh(limbGeo(0.3, 0.055, 0.045), mats.skin));
+      elbow.add(lowerMesh);
+
+      var handAnchor = new THREE.Group();
+      handAnchor.position.y = -0.33;
+      elbow.add(handAnchor);
+      handAnchor.add(wide(mesh(new THREE.SphereGeometry(0.06, 8, 6), mats.skin)));
+
+      return {
+        side: side,
+        shoulder: shoulder,
+        elbow: elbow,
+        hand: handAnchor,
+        upperMesh: upperMesh,
+        lowerMesh: lowerMesh
+      };
+    }
+
+    function makeLeg(side) {
+      var hip = new THREE.Group();
+      hip.position.set(HIP_X * side, -0.05, 0);
+      hips.add(hip);
+
+      var upperMesh = wide(mesh(limbGeo(0.45, 0.09, 0.07), mats.pants));
+      hip.add(upperMesh);
+
+      var knee = new THREE.Group();
+      knee.position.y = -0.45;
+      hip.add(knee);
+
+      var lowerMesh = wide(mesh(limbGeo(0.4, 0.07, 0.06), mats.pants));
+      knee.add(lowerMesh);
+
+      var foot = wide(mesh(new THREE.BoxGeometry(0.14, 0.08, 0.26), mats.shoe));
+      foot.position.set(0, -0.36, 0.05);
+      knee.add(foot);
+
+      return { side: side, hip: hip, knee: knee, upperMesh: upperMesh, lowerMesh: lowerMesh };
+    }
+
+    var rig = {
+      root: root,
+      hips: hips,
+      torso: torso,
+      neck: neck,
+      head: head,
+      chest: chestAnchor,
+      armL: makeArm(1),
+      armR: makeArm(-1),
+      legL: makeLeg(1),
+      legR: makeLeg(-1)
+    };
+
+    // A simple stool that only shows while the character is sitting.
+    var stool = new THREE.Group();
+    stool.visible = false;
+    (function buildStool() {
+      var wood = mat(0x8b5a2b);
+      var seat = mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 16), wood);
+      seat.position.set(0, 0.295, 0.1);
+      stool.add(seat);
+      [[0.17, 0.17], [-0.17, 0.17], [0.17, -0.17], [-0.17, -0.17]].forEach(function (p) {
+        var leg = mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.27, 6), wood);
+        leg.position.set(p[0], 0.135, 0.1 + p[1]);
+        stool.add(leg);
+      });
+    })();
+    root.add(stool);
+
+    // ---- optional style parts: hair, hats, glasses, facial hair, animal features, skirt.
+    // Everything is built once and only shown or hidden by applyStyle().
+    var parts = {};
+
+    function hidden(parent, m, x, y, z) {
+      m.position.set(x, y, z);
+      m.visible = false;
+      parent.add(m);
+      return m;
+    }
+
+    function hiddenGroup(parent) {
+      var g = new THREE.Group();
+      g.visible = false;
+      parent.add(g);
+      return g;
+    }
+
+    parts.hairCap = hair;
+    parts.hairLong = hidden(head, mesh(new THREE.BoxGeometry(0.4, 0.5, 0.1), mats.hair), 0, 0.12, -0.14);
+
+    parts.ponytail = hiddenGroup(head);
+    parts.ponytail.position.set(0, 0.27, -0.22);
+    parts.ponytail.rotation.x = 0.35;
+    parts.ponytail.add(mesh(new THREE.SphereGeometry(0.055, 8, 6), mats.hair));
+    parts.ponytail.add(mesh(limbGeo(0.3, 0.045, 0.015), mats.hair));
+
+    parts.bun = hidden(head, mesh(new THREE.SphereGeometry(0.075, 8, 6), mats.hair), 0, 0.43, -0.05);
+
+    parts.spikes = hiddenGroup(head);
+    [[0, 0.42, 0], [0.09, 0.4, 0.02], [-0.09, 0.4, 0.02], [0.04, 0.4, -0.08], [-0.04, 0.4, -0.08]].forEach(function (q) {
+      var cone = mesh(new THREE.ConeGeometry(0.05, 0.16, 6), mats.hair);
+      cone.position.set(q[0], q[1], q[2]);
+      cone.rotation.z = -q[0] * 3;
+      cone.rotation.x = q[2] * 3;
+      parts.spikes.add(cone);
     });
-  })();
-  root.add(stool);
 
-  // Relaxed standing pose
-  rig.armL.shoulder.rotation.z = 0.12;
-  rig.armR.shoulder.rotation.z = -0.12;
-  rig.armL.elbow.rotation.x = -0.2;
-  rig.armR.elbow.rotation.x = -0.2;
+    parts.cap = hiddenGroup(head);
+    var capDome = mesh(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.hat);
+    capDome.position.set(0, 0.2, 0);
+    capDome.rotation.x = -0.25;
+    parts.cap.add(capDome);
+    var capBrim = mesh(new THREE.BoxGeometry(0.22, 0.012, 0.15), mats.hat);
+    capBrim.position.set(0, 0.265, 0.205);
+    capBrim.rotation.x = 0.12;
+    parts.cap.add(capBrim);
+
+    parts.beanie = hiddenGroup(head);
+    var beanieDome = mesh(new THREE.SphereGeometry(0.222, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), mats.hat);
+    beanieDome.position.set(0, 0.2, 0);
+    parts.beanie.add(beanieDome);
+    var pompom = mesh(new THREE.SphereGeometry(0.04, 8, 6), mats.hat);
+    pompom.position.set(0, 0.43, 0);
+    parts.beanie.add(pompom);
+
+    parts.tophat = hiddenGroup(head);
+    var tube = mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.24, 14), mats.hat);
+    tube.position.set(0, 0.52, 0);
+    parts.tophat.add(tube);
+    var tbrim = mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.015, 16), mats.hat);
+    tbrim.position.set(0, 0.405, 0);
+    parts.tophat.add(tbrim);
+
+    parts.glasses = hiddenGroup(head);
+    parts.sunglasses = hiddenGroup(head);
+    [1, -1].forEach(function (side) {
+      var gx = 0.075 * side;
+      var ring = mesh(new THREE.TorusGeometry(0.047, 0.005, 6, 16), mats.dark);
+      ring.position.set(gx, 0.215, 0.218);
+      parts.glasses.add(ring);
+      var disc = mesh(new THREE.SphereGeometry(0.05, 10, 8), mats.dark);
+      disc.scale.z = 0.25;
+      disc.position.set(gx, 0.215, 0.22);
+      parts.sunglasses.add(disc);
+      [parts.glasses, parts.sunglasses].forEach(function (g) {
+        var arm = mesh(new THREE.BoxGeometry(0.006, 0.006, 0.17), mats.dark);
+        arm.position.set(0.155 * side, 0.215, 0.13);
+        g.add(arm);
+      });
+    });
+    [parts.glasses, parts.sunglasses].forEach(function (g) {
+      var bridge = mesh(new THREE.BoxGeometry(0.04, 0.006, 0.006), mats.dark);
+      bridge.position.set(0, 0.22, 0.222);
+      g.add(bridge);
+    });
+
+    parts.mustache = hidden(head, mesh(new THREE.BoxGeometry(0.075, 0.016, 0.02), mats.hair), 0, 0.15, 0.2);
+    parts.beard = hidden(
+      head,
+      mesh(new THREE.SphereGeometry(0.1, 10, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), mats.hair),
+      0, 0.105, 0.1
+    );
+    parts.beard.scale.set(1, 1.1, 0.85);
+
+    // animals: ears, snout, nose, whiskers
+    parts.bear = hiddenGroup(head);
+    [1, -1].forEach(function (side) {
+      var ear = mesh(new THREE.SphereGeometry(0.07, 8, 6), mats.skin);
+      ear.position.set(0.14 * side, 0.37, -0.02);
+      parts.bear.add(ear);
+      var inner = mesh(new THREE.SphereGeometry(0.04, 8, 6), mats.snout);
+      inner.position.set(0.14 * side, 0.37, 0.03);
+      parts.bear.add(inner);
+    });
+    var bearSnout = mesh(new THREE.SphereGeometry(0.07, 10, 8), mats.snout);
+    bearSnout.scale.set(1, 0.8, 0.6);
+    bearSnout.position.set(0, 0.13, 0.165);
+    parts.bear.add(bearSnout);
+    var bearNose = mesh(new THREE.SphereGeometry(0.022, 8, 6), mats.dark);
+    bearNose.position.set(0, 0.16, 0.2);
+    parts.bear.add(bearNose);
+
+    parts.fox = hiddenGroup(head);
+    [1, -1].forEach(function (side) {
+      var ear = mesh(new THREE.ConeGeometry(0.065, 0.2, 4), mats.skin);
+      ear.position.set(0.1 * side, 0.46, -0.01);
+      ear.rotation.z = -0.25 * side;
+      parts.fox.add(ear);
+    });
+    var foxSnout = mesh(new THREE.ConeGeometry(0.055, 0.13, 8), mats.snout);
+    foxSnout.rotation.x = Math.PI / 2;
+    foxSnout.position.set(0, 0.15, 0.225);
+    parts.fox.add(foxSnout);
+    var foxNose = mesh(new THREE.SphereGeometry(0.018, 8, 6), mats.dark);
+    foxNose.position.set(0, 0.155, 0.29);
+    parts.fox.add(foxNose);
+
+    parts.cat = hiddenGroup(head);
+    [1, -1].forEach(function (side) {
+      var ear = mesh(new THREE.ConeGeometry(0.06, 0.13, 3), mats.skin);
+      ear.position.set(0.12 * side, 0.42, 0);
+      ear.rotation.z = -0.3 * side;
+      parts.cat.add(ear);
+      for (var w = 0; w < 3; w++) {
+        var whisker = mesh(new THREE.BoxGeometry(0.1, 0.004, 0.004), mats.dark);
+        whisker.position.set(0.13 * side, 0.115 + (w - 1) * 0.02, 0.175);
+        whisker.rotation.z = side * (w - 1) * 0.15;
+        parts.cat.add(whisker);
+      }
+    });
+    var catNose = mesh(new THREE.SphereGeometry(0.016, 8, 6), mats.pink);
+    catNose.position.set(0, 0.14, 0.2);
+    parts.cat.add(catNose);
+
+    // tails (they hang off the hips and wag)
+    parts.tail = hiddenGroup(hips);
+    parts.tail.position.set(0, -0.02, -0.14);
+    parts.tailBear = hiddenGroup(parts.tail);
+    parts.tailBear.add(hidden(parts.tailBear, mesh(new THREE.SphereGeometry(0.07, 8, 6), mats.skin), 0, 0, -0.03));
+    parts.tailBear.children[0].visible = true;
+    parts.tailFox = hiddenGroup(parts.tail);
+    parts.tailFox.rotation.x = 0.4;
+    var foxTail = mesh(new THREE.SphereGeometry(0.075, 8, 6), mats.skin);
+    foxTail.scale.set(1, 1, 2.4);
+    foxTail.position.set(0, 0, -0.12);
+    parts.tailFox.add(foxTail);
+    var foxTip = mesh(new THREE.SphereGeometry(0.05, 8, 6), mats.white);
+    foxTip.position.set(0, 0, -0.27);
+    parts.tailFox.add(foxTip);
+    parts.tailCat = hiddenGroup(parts.tail);
+    parts.tailCat.rotation.x = 2.0;
+    parts.tailCat.add(mesh(limbGeo(0.45, 0.03, 0.02), mats.skin));
+
+    // skirt / dress
+    parts.skirt = wide(mesh(new THREE.CylinderGeometry(0.25, 0.36, 0.42, 14), mats.pants));
+    parts.skirt.position.set(0, -0.2, 0);
+    parts.skirt.visible = false;
+    hips.add(parts.skirt);
+
+    // Relaxed standing pose
+    rig.armL.shoulder.rotation.z = 0.12;
+    rig.armR.shoulder.rotation.z = -0.12;
+    rig.armL.elbow.rotation.x = -0.2;
+    rig.armR.elbow.rotation.x = -0.2;
+
+    // soft shadow on the ground under the character
+    var blob = new THREE.Mesh(
+      new THREE.CircleGeometry(0.55, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false
+      })
+    );
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.004;
+    blob.renderOrder = 1;
+    base.add(blob);
+
+    return {
+      id: id,
+      base: base,
+      root: root,
+      hips: hips,
+      torso: torso,
+      neck: neck,
+      head: head,
+      rig: rig,
+      mats: mats,
+      widthMeshes: widthMeshes,
+      faceParts: faceParts,
+      stool: stool,
+      blob: blob,
+      parts: parts,
+      mouthY: 0.118,
+      mouthZ: 0,
+      legs: [rig.legL, rig.legR],
+      face: newFaceState(),
+      emoState: { name: 'neutral', w: 1 },
+      lookState: { yaw: 0, pitch: 0, px: 0, py: 0 },
+      animTime: 0,
+      actor: { anim: 'idle', emotion: 'neutral', look: 'front' },
+      placement: { x: 0, z: 0, facing: 0 },
+      moveFrom: null,
+      moveTo: null
+    };
+  }
 
   // --------------------------------------------------------------- config
   var DEFAULTS = {
@@ -384,7 +646,135 @@
     blob.scale.setScalar(h * (0.8 + 0.2 * bw));
   }
 
-  setConfig(DEFAULTS);
+  // ------------------------------------------------------------------ style
+  var SPECIES = {
+    human: { mouthY: 0.118, mouthZ: 0 },
+    bear: { mouthY: 0.075, mouthZ: 0.012 },
+    fox: { mouthY: 0.085, mouthZ: 0 },
+    cat: { mouthY: 0.105, mouthZ: 0 }
+  };
+
+  // Shows / hides the optional parts of a character and swaps clothing materials.
+  function applyStyle(ch, st) {
+    st = st || {};
+    var P = ch.parts;
+    var M = ch.mats;
+    var rg = ch.rig;
+    var species = SPECIES[st.species] ? st.species : 'human';
+    var human = species === 'human';
+    var hairStyle = st.hair || 'short';
+    var top = st.top || 'tshirt';
+    var bottom = st.bottom || 'long';
+    var hat = st.hat || 'none';
+    var glasses = st.glasses || 'none';
+    var facial = st.facial || 'none';
+
+    M.hair.color.set(st.hairColor || '#3B2A20');
+    M.hat.color.set(st.hatColor || '#E8453C');
+
+    P.hairCap.visible = human && hairStyle !== 'bald';
+    P.hairLong.visible = human && hairStyle === 'long';
+    P.ponytail.visible = human && hairStyle === 'ponytail';
+    P.bun.visible = human && hairStyle === 'bun';
+    P.spikes.visible = human && hairStyle === 'spiky';
+
+    P.cap.visible = hat === 'cap';
+    P.beanie.visible = hat === 'beanie';
+    P.tophat.visible = hat === 'tophat';
+    P.glasses.visible = glasses === 'round';
+    P.sunglasses.visible = glasses === 'sunglasses';
+    P.mustache.visible = human && (facial === 'mustache' || facial === 'beard');
+    P.beard.visible = human && facial === 'beard';
+
+    P.bear.visible = species === 'bear';
+    P.fox.visible = species === 'fox';
+    P.cat.visible = species === 'cat';
+    P.tail.visible = !human;
+    P.tailBear.visible = species === 'bear';
+    P.tailFox.visible = species === 'fox';
+    P.tailCat.visible = species === 'cat';
+
+    ch.mouthY = SPECIES[species].mouthY;
+    ch.mouthZ = SPECIES[species].mouthZ;
+
+    var dress = top === 'dress';
+    var armLowerMat = top === 'longsleeve' ? M.shirt : M.skin;
+    rg.armL.lowerMesh.material = armLowerMat;
+    rg.armR.lowerMesh.material = armLowerMat;
+
+    var upperLegMat = M.pants;
+    var lowerLegMat = M.pants;
+    if (bottom === 'shorts') lowerLegMat = M.skin;
+    if (bottom === 'skirt' || dress) {
+      upperLegMat = M.skin;
+      lowerLegMat = M.skin;
+    }
+    [rg.legL, rg.legR].forEach(function (leg) {
+      leg.upperMesh.material = upperLegMat;
+      leg.lowerMesh.material = lowerLegMat;
+    });
+
+    P.skirt.visible = dress || bottom === 'skirt';
+    P.skirt.material = dress ? M.shirt : M.pants;
+    var skirtScale = dress ? 1 : 0.7;
+    P.skirt.scale.y = skirtScale;
+    P.skirt.position.y = 0.01 - 0.21 * skirtScale;
+  }
+
+  // ------------------------------------------------------------------ cast
+  function applyPlacement(ch) {
+    ch.base.position.set(ch.placement.x, 0, ch.placement.z);
+    ch.base.rotation.y = rad(ch.placement.facing);
+  }
+
+  function disposeTree(obj) {
+    obj.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material && o.material.dispose) o.material.dispose();
+    });
+  }
+
+  // Create / update / remove characters so they match the list from Kotlin.
+  function setCast(list) {
+    list = list || [];
+    var seen = {};
+
+    list.forEach(function (c) {
+      seen[c.id] = true;
+      var ch = findChar(c.id);
+      if (!ch) {
+        ch = buildCharacter(c.id);
+        characters.push(ch);
+        applyEnvironment(seq ? seq.shots[seq.i].env : previewEnv);
+      }
+      useChar(ch);
+      setConfig(c);
+      applyStyle(ch, c);
+      ch.placement.x = num(c.x, 0, -6, 6);
+      ch.placement.z = num(c.z, 0, -6, 6);
+      ch.placement.facing = num(c.facing, 0, -360, 360);
+      if (!seq) applyPlacement(ch);
+    });
+
+    for (var i = characters.length - 1; i >= 0; i--) {
+      if (!seen[characters[i].id]) {
+        scene.remove(characters[i].base);
+        disposeTree(characters[i].base);
+        characters.splice(i, 1);
+      }
+    }
+  }
+
+  // Action / emotion / look of every character when no sequence is playing.
+  function setActors(list) {
+    (list || []).forEach(function (a) {
+      var ch = findChar(a.id);
+      if (!ch) return;
+      ch.actor.anim = a.anim || 'idle';
+      ch.actor.emotion = EMOTIONS[a.emotion] ? a.emotion : 'neutral';
+      ch.actor.look = a.look || 'front';
+    });
+  }
 
   // ---------------------------------------------------------------- props
   var propMap = {};
@@ -404,10 +794,12 @@
     }
   }
 
-  function propParent(attach) {
-    if (attach === 'leftHand') return rig.armL.hand;
-    if (attach === 'rightHand') return rig.armR.hand;
-    if (attach === 'torso') return rig.chest;
+  function propParent(attach, charId) {
+    var ch = findChar(charId) || characters[0];
+    if (!ch || attach === 'world') return scene;
+    if (attach === 'leftHand') return ch.rig.armL.hand;
+    if (attach === 'rightHand') return ch.rig.armR.hand;
+    if (attach === 'torso') return ch.rig.chest;
     return scene;
   }
 
@@ -454,7 +846,7 @@
         propMap[p.id] = e;
       }
 
-      var parent = propParent(p.attach);
+      var parent = propParent(p.attach, p.attachChar);
       if (e.group.parent !== parent) parent.add(e.group);
 
       e.group.position.set(p.x, p.y, p.z);
@@ -477,9 +869,7 @@
   }
 
   // ------------------------------------------------------------ animation
-  var anim = { type: 'idle', speed: 1, playing: true, emotion: 'neutral', look: 'front' };
-  var animTime = 0;
-  var legs = [rig.legL, rig.legR];
+  var anim = { speed: 1, playing: true };
   var TWO_PI = Math.PI * 2;
 
   function basePose() {
@@ -812,12 +1202,13 @@
   };
   var FACE_KEYS = ['browY', 'browAngle', 'lid', 'lowerLid', 'smile', 'open', 'width',
     'pupil', 'tears', 'sweat', 'lookYaw', 'lookPitch'];
-  var face = { cur: {}, blinkLeft: 2.5, blinkT: 0, tearClock: 0 };
-  FACE_KEYS.forEach(function (k) {
-    face.cur[k] = EMOTIONS.neutral[k] || 0;
-  });
-  var emoState = { name: 'neutral', w: 1 };
-  var lookState = { yaw: 0, pitch: 0, px: 0, py: 0 };
+  function newFaceState() {
+    var f = { cur: {}, blinkLeft: 1 + Math.random() * 3, blinkT: 0, tearClock: 0 };
+    FACE_KEYS.forEach(function (k) {
+      f.cur[k] = EMOTIONS.neutral[k] || 0;
+    });
+    return f;
+  }
   var LOOKS = {
     front: [0, 0],
     left: [-0.9, 0],
@@ -902,9 +1293,20 @@
     var yaw = 0;
     var pitch = 0;
 
-    if (mode === 'camera') {
-      root.updateMatrixWorld(true);
-      lookVec.copy(camera.position);
+    var other = null;
+    if (typeof mode === 'string' && mode.indexOf('char:') === 0) {
+      other = findChar(parseInt(mode.substring(5), 10));
+      if (other === cur) other = null;
+    }
+
+    if (mode === 'camera' || other) {
+      scene.updateMatrixWorld(true);
+      if (other) {
+        lookVec.set(0, 0.2, 0);
+        other.head.localToWorld(lookVec);
+      } else {
+        lookVec.copy(camera.position);
+      }
       torso.worldToLocal(lookVec);
       lookVec.y -= 0.75;
       lookVec.z -= 0.18;
@@ -984,7 +1386,8 @@
     var mo = faceParts.mouthOpen;
     var smile = c.smile;
     var mw = c.width;
-    var my = 0.118;
+    var my = cur.mouthY || 0.118;
+    var mz = cur.mouthZ || 0;
     var showOpen = open > 0.06;
     mo.visible = showOpen;
     line.visible = open < 0.12;
@@ -992,9 +1395,9 @@
     line.scale.set(mw, Math.max(0.08, sAbs), 1);
     line.rotation.z = smile >= 0 ? Math.PI : 0;
     var lineY = my + (smile >= 0 ? 0.0175 : -0.0175) * sAbs;
-    line.position.set(0, lineY, sz(0, lineY) + 0.003);
+    line.position.set(0, lineY, sz(0, lineY) + 0.003 + mz);
     mo.scale.set(mw * (0.9 + open * 0.3), 0.12 + open * 1.0, 0.45);
-    mo.position.set(0, my - open * 0.008, sz(0, my));
+    mo.position.set(0, my - open * 0.008, sz(0, my) + mz);
 
     face.tearClock += dt;
     for (i = 0; i < faceParts.tears.length; i++) {
@@ -1024,13 +1427,12 @@
     }
   }
 
-  function applyAnimation(dt) {
+  function applyAnimation(dt, st) {
     basePose();
     var t = animTime;
-    var shot = seq ? seq.shots[seq.i] : null;
-    var type = shot ? shot.anim : anim.type;
-    var emotion = shot ? shot.emotion : anim.emotion;
-    var lookMode = shot ? shot.look : anim.look;
+    var type = st.anim;
+    var emotion = st.emotion;
+    var lookMode = st.look;
 
     switch (type) {
       case 'walk': poseWalk(t); break;
@@ -1051,6 +1453,7 @@
       default: poseIdle(t); break;
     }
     stool.visible = type === 'sit';
+    if (cur.parts.tail.visible) cur.parts.tail.rotation.y = Math.sin(t * 4) * 0.3;
 
     emotionBody(dt, emotion, t);
     applyLook(dt, lookMode, emotion);
@@ -1078,15 +1481,14 @@
 
   function setAnimation(cfg) {
     cfg = cfg || {};
-    anim.type = cfg.type || 'idle';
     anim.speed = num(cfg.speed, 1, 0.1, 5);
     anim.playing = cfg.playing !== false;
-    anim.emotion = EMOTIONS[cfg.emotion] ? cfg.emotion : 'neutral';
-    anim.look = cfg.look || 'front';
   }
 
   function resetAnimation() {
-    animTime = 0;
+    characters.forEach(function (ch) {
+      ch.animTime = 0;
+    });
     Object.keys(propMap).forEach(function (key) {
       var e = propMap[key];
       e.spin.angle = 0;
@@ -1129,13 +1531,14 @@
     front: { theta: 0, phi: 1.45, radius: 4.4, ty: 0.95 },
     side: { theta: Math.PI / 2, phi: 1.45, radius: 4.4, ty: 0.95 },
     iso: { theta: Math.PI / 4, phi: 1.15, radius: 5.2, ty: 0.95 },
-    close: { theta: 0.3, phi: 1.5, radius: 2.1, ty: 1.62 }
+    close: { theta: 0.3, phi: 1.5, radius: 2.1, ty: 1.62 },
+    wide: { theta: 0, phi: 1.4, radius: 7.0, ty: 1.0 }
   };
 
   // Preset values scaled to the current character height.
   function presetTarget(name) {
     var p = PRESETS[name] || PRESETS.front;
-    var sy = root.scale.y;
+    var sy = characters.length ? characters[0].root.scale.y : 1;
     return {
       theta: p.theta,
       phi: p.phi,
@@ -1271,6 +1674,11 @@
       bg: 0x02030a, fog: 0x02030a, near: 20, far: 60, ground: 0x111122, showGround: false, grid: false,
       hemiSky: 0x8899ff, hemiGround: 0x111122, hemi: 0.55, sunColor: 0xffffff, sun: 1.1, rim: 0.5, stars: true
     },
+    photo: {
+      bg: 0x20242c, fog: 0x20242c, near: 40, far: 100, ground: 0x20242c, showGround: false, shadow: true, grid: false,
+      photo: true,
+      hemiSky: 0xffffff, hemiGround: 0x6a6f7a, hemi: 1.0, sunColor: 0xffffff, sun: 0.9, rim: 0.2, stars: false
+    },
     ocean: {
       bg: 0x0a5f8f, fog: 0x0a5f8f, near: 6, far: 22, ground: 0x1c86b8, showGround: true, grid: false,
       hemiSky: 0xc8f0ff, hemiGround: 0x08405e, hemi: 0.9, sunColor: 0xffffff, sun: 0.8, rim: 0.2, stars: false
@@ -1278,15 +1686,60 @@
   };
   var previewEnv = 'studio';
 
+  var activeEnv = 'studio';
+  var backdrop = { tex: null, aspect: 1 };
+
+  // Crop the gallery photo so it fills the frame whatever the video shape is.
+  function fitBackdrop() {
+    var t = backdrop.tex;
+    if (!t) return;
+    var a = camera.aspect;
+    var i = backdrop.aspect;
+    t.center.set(0.5, 0.5);
+    if (i > a) t.repeat.set(a / i, 1);
+    else t.repeat.set(1, i / a);
+  }
+
+  function setBackdrop(dataUri) {
+    if (!dataUri) {
+      backdrop.tex = null;
+      applyEnvironment(activeEnv);
+      return;
+    }
+    if (typeof Image === 'undefined') return;
+    var img = new Image();
+    img.onload = function () {
+      if (backdrop.tex) backdrop.tex.dispose();
+      var t = new THREE.Texture(img);
+      t.needsUpdate = true;
+      backdrop.tex = t;
+      backdrop.aspect = img.width / img.height;
+      applyEnvironment(activeEnv);
+    };
+    img.onerror = function () {
+      console.error('Could not decode the background photo');
+    };
+    img.src = dataUri;
+  }
+
   function applyEnvironment(name) {
-    var e = ENVS[name] || ENVS.studio;
-    scene.background.set(e.bg);
+    activeEnv = ENVS[name] ? name : 'studio';
+    var e = ENVS[activeEnv];
+    bgColor.set(e.bg);
+    if (e.photo && backdrop.tex) {
+      scene.background = backdrop.tex;
+      fitBackdrop();
+    } else {
+      scene.background = bgColor;
+    }
     scene.fog.color.set(e.fog);
     scene.fog.near = e.near;
     scene.fog.far = e.far;
     ground.material.color.set(e.ground);
     ground.visible = e.showGround;
-    blob.visible = e.showGround;
+    characters.forEach(function (ch) {
+      ch.blob.visible = e.shadow !== undefined ? e.shadow : e.showGround;
+    });
     grid.visible = e.grid;
     hemi.color.set(e.hemiSky);
     hemi.groundColor.set(e.hemiGround);
@@ -1317,17 +1770,36 @@
     return {
       dur: num(s.dur, 4, 0.5, 60),
       env: ENVS[s.env] ? s.env : 'studio',
-      anim: s.anim || 'idle',
+      actors: cleanActors(s.actors),
       speedFrom: num(s.speedFrom, 1, 0.1, 16),
       speedTo: num(s.speedTo, 1, 0.1, 16),
       camFrom: PRESETS[s.camFrom] ? s.camFrom : 'front',
       camTo: PRESETS[s.camTo] ? s.camTo : 'same',
       orbitDeg: num(s.orbitDeg, 0, 0, 720),
       shake: num(s.shake, 0, 0, 1),
-      transition: s.transition || 'cut',
-      emotion: EMOTIONS[s.emotion] ? s.emotion : 'neutral',
-      look: s.look || 'front'
+      transition: s.transition || 'cut'
     };
+  }
+
+  function cleanActors(list) {
+    var map = {};
+    (list || []).forEach(function (a) {
+      map[a.id] = {
+        anim: a.anim || 'idle',
+        emotion: EMOTIONS[a.emotion] ? a.emotion : 'neutral',
+        look: a.look || 'front',
+        move: !!a.move,
+        moveX: num(a.moveX, 0, -6, 6),
+        moveZ: num(a.moveZ, 0, -6, 6)
+      };
+    });
+    return map;
+  }
+
+  var DEFAULT_ACTOR = { anim: 'idle', emotion: 'neutral', look: 'front', move: false, moveX: 0, moveZ: 0 };
+
+  function actorState(shot, id) {
+    return shot.actors[id] || DEFAULT_ACTOR;
   }
 
   function startShot(i) {
@@ -1336,8 +1808,13 @@
     var s = seq.shots[i];
     applyEnvironment(s.env);
     camTween = null;
-    animTime = 0;
     seq.speed = s.speedFrom;
+    characters.forEach(function (ch) {
+      ch.animTime = 0;
+      var st = actorState(s, ch.id);
+      ch.moveFrom = { x: ch.base.position.x, z: ch.base.position.z };
+      ch.moveTo = st.move ? { x: st.moveX, z: st.moveZ } : null;
+    });
 
     if (s.transition === 'fade') {
       fadeMat.color.set(0x000000);
@@ -1379,6 +1856,11 @@
     var wasRecording = seq.record;
     seq = null;
     applyEnvironment(previewEnv);
+    characters.forEach(function (ch) {
+      ch.moveFrom = null;
+      ch.moveTo = null;
+      applyPlacement(ch);
+    });
     fade.t = 1;
     fadeMat.opacity = 0;
     if (wasRecording) stopRecording();
@@ -1412,6 +1894,15 @@
     var e = u * u * (3 - 2 * u);
     seq.speed = s.speedFrom * Math.pow(s.speedTo / s.speedFrom, e);
     seqCamera(s, u);
+    characters.forEach(function (ch) {
+      if (!ch.moveTo) return;
+      var nx = ch.moveFrom.x + (ch.moveTo.x - ch.moveFrom.x) * u;
+      var nz = ch.moveFrom.z + (ch.moveTo.z - ch.moveFrom.z) * u;
+      var dx = ch.moveTo.x - ch.moveFrom.x;
+      var dz = ch.moveTo.z - ch.moveFrom.z;
+      if (Math.sqrt(dx * dx + dz * dz) > 0.01) ch.base.rotation.y = Math.atan2(dx, dz);
+      ch.base.position.set(nx, 0, nz);
+    });
     if (seq.t >= s.dur) {
       if (seq.i + 1 < seq.shots.length) {
         startShot(seq.i + 1);
@@ -1428,9 +1919,7 @@
   }
 
   // ------------------------------------------------------------ recording
-  var REC_W = 720;
-  var REC_H = 1280;
-  var REC_FPS = 30;
+  var exportCfg = { w: 720, h: 1280, fps: 30, bitrate: 0 };
   var REC_MAX_SECONDS = 180;
   var rec = {
     active: false,
@@ -1442,6 +1931,23 @@
     timer: 0
   };
 
+  function videoBitrate() {
+    if (exportCfg.bitrate > 0) return exportCfg.bitrate * 1000000;
+    var bits = Math.round(exportCfg.w * exportCfg.h * exportCfg.fps * 0.12);
+    return clamp(bits, 2000000, 16000000);
+  }
+
+  // Video size and frame rate used by the Record button and "Record sequence".
+  function setExport(cfg) {
+    cfg = cfg || {};
+    var w = Math.round(num(cfg.width, 720, 240, 1920) / 2) * 2;
+    var h = Math.round(num(cfg.height, 1280, 240, 1920) / 2) * 2;
+    exportCfg.w = w;
+    exportCfg.h = h;
+    exportCfg.fps = Math.round(num(cfg.fps, 30, 10, 60));
+    exportCfg.bitrate = Math.round(num(cfg.bitrateMbps, 0, 0, 40));
+  }
+
   function notify(state, msg) {
     try {
       window.AndroidBridge.onRecState(state, msg || '');
@@ -1450,9 +1956,10 @@
 
   function applyRecordSize() {
     renderer.setPixelRatio(1);
-    renderer.setSize(REC_W, REC_H, false);
-    camera.aspect = REC_W / REC_H;
+    renderer.setSize(exportCfg.w, exportCfg.h, false);
+    camera.aspect = exportCfg.w / exportCfg.h;
     camera.updateProjectionMatrix();
+    fitBackdrop();
   }
 
   function stamp() {
@@ -1509,7 +2016,7 @@
     rec.fixed = true;
     applyRecordSize();
     rec.failed = false;
-    rec.stream = canvas.captureStream(REC_FPS);
+    rec.stream = canvas.captureStream(exportCfg.fps);
 
     var candidates = [
       'video/mp4;codecs=avc1.42E01E',
@@ -1524,7 +2031,7 @@
       var m = candidates[i];
       if (MediaRecorder.isTypeSupported && !MediaRecorder.isTypeSupported(m)) continue;
       try {
-        recorder = new MediaRecorder(rec.stream, { mimeType: m, videoBitsPerSecond: 6000000 });
+        recorder = new MediaRecorder(rec.stream, { mimeType: m, videoBitsPerSecond: videoBitrate() });
         used = m;
         break;
       } catch (err) {
@@ -1627,23 +2134,50 @@
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    fitBackdrop();
   }
 
   var lastTime = performance.now();
 
+  var frameErrorShown = false;
+  var firstFrameDone = false;
+
   function frame(now) {
     requestAnimationFrame(frame);
+    try {
+      frameBody(now);
+      if (!firstFrameDone) {
+        firstFrameDone = true;
+        var st = document.getElementById('status');
+        if (st && st.parentNode) st.parentNode.removeChild(st);
+      }
+    } catch (err) {
+      if (!frameErrorShown) {
+        frameErrorShown = true;
+        console.error('Render error: ' + err.message + ' ' + (err.stack || ''));
+        fail('Render error: ' + err.message);
+      }
+    }
+  }
+
+  function frameBody(now) {
     if (typeof now !== 'number') now = performance.now();
     var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
 
     stepSequence(dt);
-    if (seq !== null || anim.playing) {
-      var timeScale = seq ? seq.speed : anim.speed;
-      animTime += dt * timeScale;
-      stepSpin(dt * (seq ? seq.speed : 1));
+    var running = seq !== null || anim.playing;
+    var timeScale = seq ? seq.speed : anim.speed;
+    if (running) stepSpin(dt * (seq ? seq.speed : 1));
+
+    var shot = seq ? seq.shots[seq.i] : null;
+    for (var ci = 0; ci < characters.length; ci++) {
+      var ch = characters[ci];
+      useChar(ch);
+      if (running) animTime += dt * timeScale;
+      applyAnimation(dt, shot ? actorState(shot, ch.id) : ch.actor);
+      ch.animTime = animTime;
     }
-    applyAnimation(dt);
     applySpin();
     stepCameraTween(dt);
     stepFade(dt);
@@ -1652,12 +2186,14 @@
     renderer.render(scene, camera);
   }
 
+  setCast([{ id: 1 }]);
   updateCamera();
   frame();
 
   // --------------------------------------------------------- public API
   window.ToonRig = {
-    setConfig: setConfig,
+    setCast: setCast,
+    setActors: setActors,
     setProps: setProps,
     setAnimation: setAnimation,
     resetAnimation: resetAnimation,
@@ -1666,9 +2202,14 @@
     startRecording: startRecording,
     stopRecording: stopRecording,
     setEnvironment: setEnvironment,
+    setBackdrop: setBackdrop,
+    setExport: setExport,
     playSequence: playSequence,
     stopSequence: stopSequence,
-    rig: rig,
+    get rig() {
+      return characters.length ? characters[0].rig : null;
+    },
+    characters: characters,
     scene: scene,
     camera: camera,
     renderer: renderer
